@@ -1,0 +1,18 @@
+Salta 写真取込アシスタント
+
+配布ライセンス: GNU Affero General Public License v3.0
+ライセンス全文: LICENSE-photo-import.txt
+本ソフトウェアは無保証です。AGPL-3.0の条件に従い改変・再配布できます。
+
+analog-gauge-reader — MIT License
+Copyright (c) 2025 SiddharthB7
+https://github.com/goodyork/analog-gauge-reader
+元の著作権表示と許諾文: analog-gauge-reader/LICENSE
+
+Ultralytics YOLO11 — AGPL-3.0
+検出・姿勢の学習済みモデルはUltralytics YOLO11から追加学習しています。
+
+OpenOCR — Apache-2.0（コードおよび同梱するONNXモデル2本）
+https://github.com/Topdu/OpenOCR
+https://www.modelscope.cn/models/topdktu/OpenOCR
+モデルのライセンス全文: ocr-models/LICENSE
