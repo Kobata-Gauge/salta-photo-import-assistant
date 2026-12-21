@@ -14,7 +14,7 @@ $python = "external/analog-gauge-reader/.venv/Scripts/python.exe"
 & 'external/計器設定アシスタント.cmd'
 ```
 
-写真を選び、サムネイルの「内容を確認」で入力を確定してから「取り込む」を押します。JSON形式は `salta.viewer.dial-candidate.v1` です。
+画面中央に写真をドラッグ＆ドロップするか、「写真を選ぶ」を押します。サムネイルの「内容を確認」で入力を確定してから「Viewer用JSONを保存」を押します。JSON形式は `salta.viewer.dial-candidate.v1` です。
 
 ## ビルドと学習
 

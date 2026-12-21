@@ -1,13 +1,13 @@
 [Setup]
 AppId=SaltaPhotoImportAssistant
 AppName=Salta 写真取込アシスタント
-AppVersion=0.0.2
+AppVersion=0.0.4
 DefaultDirName={localappdata}\Programs\SaltaPhotoImport
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\releases
-OutputBaseFilename=SaltaPhotoImport-0.0.2-Setup
+OutputBaseFilename=SaltaPhotoImport-0.0.4-Setup
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=no

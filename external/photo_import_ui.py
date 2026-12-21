@@ -1,5 +1,6 @@
 """Standalone photo selection, review and Viewer JSON export."""
 import ctypes
+from ctypes import wintypes
 from dataclasses import dataclass, field
 import json
 import os
@@ -20,6 +21,7 @@ MUTED, LINE, ERROR, GREEN = "#506387", "#dce5f2", "#963343", "#16805b"
 FIELDS = (("low", "最小値"), ("high", "最大値"), ("actual", "針の指示値"),
           ("unit", "単位"), ("bd_suffix", "BDアドレス下4桁"))
 BUSY = {"loading", "analyzing", "saving"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 
 def enable_dpi():
@@ -33,6 +35,50 @@ def motion_enabled():
     value = ctypes.c_int(1)
     ok = ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(value), 0)
     return not ok or bool(value.value)
+
+
+def accept_windows_files(root, canvas, receive):
+    if os.name != "nt":
+        return
+    shell, common = ctypes.windll.shell32, ctypes.windll.comctl32
+    callback_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
+                                      wintypes.WPARAM, wintypes.LPARAM, ctypes.c_size_t,
+                                      ctypes.c_size_t)
+    common.SetWindowSubclass.argtypes = [wintypes.HWND, callback_type, ctypes.c_size_t, ctypes.c_size_t]
+    common.RemoveWindowSubclass.argtypes = [wintypes.HWND, callback_type, ctypes.c_size_t]
+    common.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    common.DefSubclassProc.restype = ctypes.c_ssize_t
+    shell.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
+    shell.DragQueryFileW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPWSTR, wintypes.UINT]
+    shell.DragQueryFileW.restype = wintypes.UINT
+    shell.DragFinish.argtypes = [wintypes.HANDLE]
+
+    @callback_type
+    def dispatch(hwnd, message, wparam, lparam, ident, _data):
+        if message == 0x0233:  # WM_DROPFILES
+            paths = []
+            try:
+                count = shell.DragQueryFileW(wparam, 0xFFFFFFFF, None, 0)
+                for index in range(count):
+                    length = shell.DragQueryFileW(wparam, index, None, 0)
+                    buffer = ctypes.create_unicode_buffer(length + 1)
+                    if shell.DragQueryFileW(wparam, index, buffer, len(buffer)):
+                        paths.append(buffer.value)
+                root.after_idle(receive, paths)
+            finally:
+                shell.DragFinish(wparam)
+            return 0
+        if message == 0x0082:  # WM_NCDESTROY
+            common.RemoveWindowSubclass(hwnd, dispatch, ident)
+        return common.DefSubclassProc(hwnd, message, wparam, lparam)
+
+    root.update_idletasks()
+    # Keep the callback alive until Tk destroys the native windows.
+    root.drop_proc = dispatch
+    for window in (root, canvas):
+        hwnd = window.winfo_id()
+        if common.SetWindowSubclass(hwnd, dispatch, 1, 0):
+            shell.DragAcceptFiles(hwnd, True)
 
 
 @dataclass
@@ -113,15 +159,15 @@ class Workbench:
         self.header = tk.Label(root, text="Salta 写真取込アシスタント", bg=NAV, fg="white",
                                anchor="w", font=("Meiryo", 13, "bold"), padx=p(16), pady=p(9))
         self.header.pack(fill="x")
-        self.steps = tk.Label(root, bg=BG, fg=INK, anchor="w", font=("Meiryo", 9, "bold"))
-        self.steps.pack(fill="x", padx=p(14), pady=p(7))
+        toolbar = tk.Frame(root, bg=BG)
+        toolbar.pack(fill="x", padx=p(14), pady=p(7))
+        self.change_button = ttk.Button(toolbar, text="別の写真を選ぶ", command=self.open)
+        self.steps = tk.Label(toolbar, bg=BG, fg=INK, anchor="w", font=("Meiryo", 9, "bold"))
+        self.steps.pack(fill="x")
 
         footer = tk.Frame(root, bg="white", padx=p(12), pady=p(8))
         footer.pack(side="bottom", fill="x")
-        self.open_button = ttk.Button(footer, text="写真を選ぶ", command=self.open)
-        self.open_button.pack(side="left")
-        self.import_button = ttk.Button(footer, text="取り込む", command=self.save, style="Accent.TButton")
-        self.import_button.pack(side="right")
+        self.import_button = ttk.Button(footer, text="Viewer用JSONを保存", command=self.save, style="Accent.TButton")
         state = tk.Frame(root, bg=BG)
         state.pack(side="bottom", fill="x", padx=p(14), pady=p(4))
         self.indicator = tk.Canvas(state, bg=BG, width=p(19), height=p(19), highlightthickness=0)
@@ -142,7 +188,14 @@ class Workbench:
         self.canvas.bind("<MouseWheel>", self.wheel)
         self.canvas.bind("<Prior>", lambda _: self.canvas.yview_scroll(-1, "pages"))
         self.canvas.bind("<Next>", lambda _: self.canvas.yview_scroll(1, "pages"))
+        self.drop_panel = tk.Frame(self.canvas, bg="white")
+        tk.Label(self.drop_panel, text="写真をここにドラッグ＆ドロップ", bg="white", fg=INK,
+                 font=("Meiryo", 11, "bold")).pack(pady=(0, p(8)))
+        self.open_button = ttk.Button(self.drop_panel, text="写真を選ぶ", command=self.open, style="Accent.TButton")
+        self.open_button.pack()
+        tk.Label(self.drop_panel, text="JPG・JPEG・PNG  ／  複数選択可", bg="white", fg=MUTED).pack(pady=(p(6), 0))
         self.controls()
+        self.root.after_idle(lambda: accept_windows_files(root, self.canvas, self.drop_files))
 
     def px(self, size):
         return max(1, round(size * self.scale))
@@ -172,6 +225,16 @@ class Workbench:
             ("計器写真", ("*.jpg", "*.jpeg", "*.png", "*.JPG", "*.JPEG", "*.PNG"))])
         if paths:
             self.load(paths)
+
+    def drop_files(self, paths):
+        if self.phase in BUSY:
+            return
+        photos = [path for path in map(Path, paths)
+                  if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS]
+        if photos:
+            self.load(photos)
+        else:
+            self.status.configure(text="JPG・JPEG・PNGの写真ファイルを選んでください。")
 
     def load(self, paths):
         if self.phase in BUSY:
@@ -265,19 +328,26 @@ class Workbench:
         phase = self.phase
         ready = sum(p.confirmed and p.state == "review" for p in self.photos)
         active = 0 if phase in {"idle", "loading"} else 2 if phase in {"saving", "complete"} else 1
-        steps = ["写真を選ぶ", "内容を確認", "取り込む"]
+        steps = ["写真を選ぶ", "内容を確認", "JSONを保存"]
         steps[active] = ("✓ " if phase == "complete" and self.saved else "● ") + steps[active]
-        self.steps.configure(text="  →  ".join(steps))
+        self.steps.configure(text="  →  ".join(steps) if self.photos else "")
+        if self.photos:
+            if not self.change_button.winfo_manager():
+                self.change_button.pack(side="right", before=self.steps)
+                self.import_button.pack(side="right")
+            # Wrap the steps if the window is too narrow for the toolbar button.
+            self.steps.configure(wraplength=self.px(195))
         self.open_button.configure(state="disabled" if phase in BUSY else "normal",
                                    style="Accent.TButton" if phase in {"idle", "complete"} else "TButton")
+        self.change_button.configure(state="disabled" if phase in BUSY else "normal")
         self.import_button.configure(state="normal" if ready and phase not in BUSY else "disabled")
         status = {
-            "idle": "JPG・JPEG・PNGを選択してください。",
+            "idle": "",
             "loading": "写真を読み込み中",
             "analyzing": "解析中です",
             "review": f"確認済み {ready} / {len(self.photos)}枚",
-            "saving": f"取り込み中   {self.done} / {self.total}枚",
-            "complete": f"{self.saved}枚を取り込みました" if self.saved else "取り込みに失敗しました",
+            "saving": f"保存中   {self.done} / {self.total}枚",
+            "complete": f"{self.saved}枚分のJSONを保存しました" if self.saved else "保存に失敗しました",
         }[phase]
         if phase == "complete" and self.done > self.saved:
             status += f"  ・  失敗 {self.done-self.saved}枚"
@@ -306,6 +376,17 @@ class Workbench:
         self.cards.clear()
         gap = p(10)
         full = max(1, c.winfo_width())
+        if not self.photos:
+            height = c.winfo_height()
+            center_x, center_y = full/2, height/2
+            half_width = min(p(250), max(1, full/2-p(7)))
+            half_height = min(p(115), max(1, height/2-p(4)))
+            c.create_rectangle(center_x-half_width, center_y-half_height, center_x+half_width,
+                               center_y+half_height, fill="white", outline="#92aee0",
+                               width=p(2), dash=(p(5), p(4)))
+            c.create_window(center_x, center_y, window=self.drop_panel)
+            c.configure(scrollregion=(0, 0, full, height))
+            return
         self.columns = max(1, (full+gap)//p(245))
         width = (full-(self.columns-1)*gap)//self.columns
         # Compute each row's height from the wrapped filename and error, including long paths.

@@ -1,6 +1,7 @@
 param(
     [string] $Compiler = "C:\Program Files\Inno Setup 7\ISCC.exe",
-    [string] $OcrModels = "$PSScriptRoot\ocr-models"
+    [string] $OcrModels = "$PSScriptRoot\ocr-models",
+    [string] $Venv = "$PSScriptRoot\analog-gauge-reader\.venv"
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,10 +9,9 @@ if (!(Test-Path -LiteralPath $OcrModels)) {
     $OcrModels = "$env:USERPROFILE\.cache\openocr"
 }
 $repo = Split-Path $PSScriptRoot
-$stage = Join-Path $repo "tmp\photo-import-0.0.2"
+$stage = Join-Path $repo "tmp\photo-import-0.0.4"
 $app = Join-Path $stage "app"
 $runtime = Join-Path $stage "runtime"
-$venv = Join-Path $PSScriptRoot "analog-gauge-reader\.venv"
 $base = (& "$venv\Scripts\python.exe" -c "import sys; print(sys.base_prefix)").Trim()
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$base\pythonw.exe")) {
     throw "Python runtime is unavailable."
