@@ -18,7 +18,9 @@ $python = "external/analog-gauge-reader/.venv/Scripts/python.exe"
 
 ## ビルドと学習
 
-Inno Setupを用意し、`external/build-photo-import.ps1` を実行すると `releases` にインストーラーを生成します。コンパイラーの場所は `-Compiler` で指定できます。
+ビルド用の仮想環境に `& $python -m pip install onnx==1.24.0 ml_dtypes==0.7.0` を追加し、Inno Setupを用意します。`external/build-photo-import.ps1` を実行すると `releases` にインストーラーを生成します。コンパイラーの場所は `-Compiler` で指定できます。
+
+v0.0.5ではビルド時に両モデルをFP32のONNX形式に変換します。配布版はCPUで推論し、PyTorchは同梱しません。ビルド後は `external/run-photo-import.cmd` でインストールせず起動できます。通常のソース起動は従来のPTモデルも利用できます。旧版への上書きでは旧ライブラリが残るため、容量を削減するには旧版をアンインストールしてから導入してください。
 
 学習済みYOLOモデルは `external/gauge-colab-full/detect/weights/best.pt` と `external/gauge-colab-full/pose/weights/best.pt` にあります。学習手順は `external/gauge-colab-full.ipynb`、前処理と学習のコードは `external/train_gauge.py` にあります。学習データは公開元からYOLO11形式で取得します。 [gauge-analog v1](https://universe.roboflow.com/khang-nguyen-4jqxa/gauge-analog/dataset/1)
 

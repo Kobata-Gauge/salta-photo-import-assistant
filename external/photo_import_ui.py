@@ -85,6 +85,7 @@ def accept_windows_files(root, canvas, receive):
 class Photo:
     path: Path
     thumb: Image.Image | None = None
+    preview: tuple = field(default=(), init=False)
     state: str = "loading"
     error: str = ""
     values: dict = field(default_factory=dict)
@@ -260,8 +261,8 @@ class Workbench:
         for index, photo in enumerate(self.photos):
             try:
                 with Image.open(photo.path) as image:
+                    image.thumbnail((640, 640), Image.Resampling.LANCZOS)
                     thumb = ImageOps.exif_transpose(image).convert("RGB")
-                    thumb.thumbnail((960, 960), Image.Resampling.LANCZOS)
                 self.events.put(("thumb", index, thumb))
                 ready.append((index, photo.path))
             except (OSError, ValueError, Image.DecompressionBombError):
@@ -271,7 +272,7 @@ class Workbench:
             try:
                 if self.analyzer is None:
                     from gauge_viewer_bridge import GaugeAnalyzer
-                    self.analyzer = GaugeAnalyzer(WEIGHTS)
+                    self.analyzer = GaugeAnalyzer(WEIGHTS, quick=True)
                 self.events.put(("result", index, self.analyzer.analyze(path)))
             except Exception as exc:
                 detail = str(exc).splitlines()
@@ -407,9 +408,12 @@ class Workbench:
         mx, my = x+width//2, y+pad+h//2
         display = None
         if photo.thumb:
-            thumb = photo.thumb.copy()
-            thumb.thumbnail((max(1, width-2*pad), h), Image.Resampling.LANCZOS)
-            display = ImageTk.PhotoImage(thumb)
+            size = (max(1, width-2*pad), h)
+            if not photo.preview or photo.preview[0] != size:
+                thumb = photo.thumb.copy()
+                thumb.thumbnail(size, Image.Resampling.LANCZOS)
+                photo.preview = (size, ImageTk.PhotoImage(thumb))
+            display = photo.preview[1]
             c.create_image(mx, my, image=display)
         elif photo.state == "loading":
             c.create_oval(mx-r, my-r, mx+r, my+r, outline="#bfceed", width=p(3))

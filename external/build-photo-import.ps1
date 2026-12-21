@@ -9,7 +9,7 @@ if (!(Test-Path -LiteralPath $OcrModels)) {
     $OcrModels = "$env:USERPROFILE\.cache\openocr"
 }
 $repo = Split-Path $PSScriptRoot
-$stage = Join-Path $repo "tmp\photo-import-0.0.4"
+$stage = Join-Path $repo "tmp\photo-import-0.0.5"
 $app = Join-Path $stage "app"
 $runtime = Join-Path $stage "runtime"
 $base = (& "$venv\Scripts\python.exe" -c "import sys; print(sys.base_prefix)").Trim()
@@ -28,23 +28,30 @@ Get-ChildItem -LiteralPath $base -Filter '*.dll' | Copy-Item -Destination $runti
 Copy-Tree "$base\DLLs" "$runtime\DLLs"
 Copy-Tree "$base\tcl" "$runtime\tcl"
 Copy-Tree "$base\Lib" "$runtime\Lib" @('/XD', 'site-packages', 'test')
-Copy-Tree "$venv\Lib\site-packages" "$runtime\Lib\site-packages"
+# Explicit runtime allowlist. Keep package licences and Windows native libraries.
+$packages = "$venv\Lib\site-packages"
+$dest = "$runtime\Lib\site-packages"
+$modules = 'numpy', 'numpy.libs', 'cv2', 'PIL', 'onnxruntime', 'openocr', 'pyclipper',
+           'yaml', 'shapely', 'shapely.libs', 'rapidfuzz', 'rapidfuzz.libs', 'tqdm', 'colorama', 'packaging'
+$metadata = Get-ChildItem -LiteralPath $packages -Directory -Filter '*.dist-info' |
+    Where-Object { $_.Name.Split('-')[0] -in ($modules + @('opencv_python','pillow','openocr_python','pyyaml')) }
+foreach ($name in ($modules + $metadata.Name)) {
+    Copy-Tree "$packages\$name" "$dest\$name" @('/XF','opencv_videoio_ffmpeg*.dll','/XD','tests','__pycache__')
+}
+& "$venv\Scripts\python.exe" "$PSScriptRoot\export_gauges.py" "$app\gauge-colab-full"
+if ($LASTEXITCODE -ne 0) { throw "Gauge model export failed." }
 
-foreach ($name in 'salta_dial_workbench.py', 'photo_import_ui.py', 'gauge_viewer_bridge.py', 'gauge_ocr_geometry.py', 'mounted_needle.py') {
+foreach ($name in 'salta_dial_workbench.py', 'photo_import_ui.py', 'gauge_viewer_bridge.py', 'gauge_ocr_geometry.py', 'mounted_needle.py', 'gauge_inference.py') {
     Copy-Item -LiteralPath "$PSScriptRoot\$name" -Destination $app
 }
 foreach ($name in 'LICENSE-photo-import.txt', 'NOTICE-photo-import.txt') {
     Copy-Item -LiteralPath "$PSScriptRoot\$name" -Destination $app
 }
 $upstream = New-Item -ItemType Directory -Force -Path "$app\analog-gauge-reader"
-foreach ($name in 'gauge_reader.py', 'min_max_unit.py', 'gauge_scale_reader.py', 'LICENSE') {
+foreach ($name in 'LICENSE') {
     Copy-Item -LiteralPath "$PSScriptRoot\analog-gauge-reader\$name" -Destination $upstream
 }
 Copy-Tree "$repo\salta-gauge-reader\salta_gauge_reader" "$stage\salta-gauge-reader\salta_gauge_reader"
-foreach ($task in 'detect', 'pose') {
-    $target = New-Item -ItemType Directory -Force -Path "$app\gauge-colab-full\$task\weights"
-    Copy-Item -LiteralPath "$PSScriptRoot\gauge-colab-full\$task\weights\best.pt" -Destination $target
-}
 $ocr = New-Item -ItemType Directory -Force -Path "$app\ocr-models"
 $ocrLicense = Get-ChildItem "$venv\Lib\site-packages\openocr*.dist-info\licenses\LICENSE"
 Copy-Item -LiteralPath $ocrLicense.FullName -Destination $ocr

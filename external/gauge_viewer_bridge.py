@@ -3,14 +3,12 @@ import argparse
 from contextlib import redirect_stdout
 import json
 import math
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parent
-MODELS = ROOT / "gauge-models"
+MODELS = ROOT / "gauge-colab-full"
 
 
 def scale_evidence(result):
@@ -74,31 +72,35 @@ def sticker_address(items):
 
 
 class GaugeAnalyzer:
-    def __init__(self, model_dir=None):
-        app_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".cache"))
-        os.environ.setdefault("YOLO_CONFIG_DIR", str(app_data / "SaltaPhotoImport" / "YOLO"))
+    def __init__(self, model_dir=None, *, quick=False):
         sys.path.insert(0, str(ROOT.parent / "salta-gauge-reader"))
-        sys.path.insert(0, str(ROOT / "analog-gauge-reader"))
-        from gauge_reader import GaugeReader
-        from min_max_unit import GaugeDetector
         from openocr import OpenOCR
-        import torch
-
-        torch.set_num_threads(4)
-        weights_root = Path(model_dir).resolve() if model_dir is not None else MODELS / "runs"
-        detect, pose = (weights_root / task for task in ("detect", "pose"))
+        weights = Path(model_dir or MODELS).resolve()
+        self.quick = quick
+        if (weights / "detect.onnx").is_file():
+            from gauge_inference import GaugeDetector
+            self.detector = GaugeDetector(weights)
+        else:
+            # Source checkout can also use the original training checkpoints.
+            sys.path.insert(0, str(ROOT / "analog-gauge-reader"))
+            from min_max_unit import GaugeDetector
+            import torch
+            torch.set_num_threads(4)
+            self.detector = GaugeDetector(str(weights / "detect"), str(weights / "pose"))
         local_ocr = ROOT / "ocr-models"
         if not local_ocr.is_dir():
             local_ocr = Path.home() / ".cache" / "openocr"
         det_ocr = local_ocr / "openocr_det_model.onnx"
         rec_ocr = local_ocr / "openocr_rec_model.onnx"
-        for path in (detect/"weights/best.pt", pose/"weights/best.pt", det_ocr, rec_ocr):
+        for path in (det_ocr, rec_ocr):
             if not path.is_file():
                 raise FileNotFoundError(path)
-        self.detector = GaugeDetector(str(detect), str(pose))
         self.ocr = OpenOCR(backend="onnx", use_gpu="false",
                            onnx_det_model_path=str(det_ocr), onnx_rec_model_path=str(rec_ocr))
-        self.reader = GaugeReader.__new__(GaugeReader)
+
+    def recognize(self, frame):
+        results, _ = self.ocr(None, img_numpy=frame)
+        return results[0] if results else []
 
     def analyze(self, image_path, confirmed_scale=None):
         import cv2
@@ -141,7 +143,6 @@ class GaugeAnalyzer:
     def analyze_oriented(self, rgb, confirmed_scale):
         import cv2
         from PIL import Image
-        from gauge_scale_reader import _normalise_openocr_output
         from gauge_ocr_geometry import scale_candidate, unit_candidate
         from salta_gauge_reader.reader import analyze_rgb
 
@@ -149,30 +150,25 @@ class GaugeAnalyzer:
         result = {"status":"判定不能", "image_size":list(frame.shape[1::-1]), "box":None,
                   "keypoints":{}, "ocr":[], "scale":None, "reading":None,
                   "viewer_fields":{}, "needle_fraction":None}
-        detection = self.detector.process_image(frame, visualize=False)
+        detection = self.detector.process_image(frame)
         if detection is None:
             return result
         left, top, right, bottom = map(int, detection["box"])
         result["box"] = [left,top,right,bottom]
         points = detection["keypoints_raw"]
         result["keypoints"] = {name:[x+left,y+top] for name,(x,y) in points.items()}
-        with tempfile.TemporaryDirectory(prefix="salta_gauge_") as folder:
-            path = Path(folder)/"dial.jpg"
-            path.write_bytes(cv2.imencode(".jpg",detection["crop"])[1].tobytes())
-            raw, _ = self.ocr(str(path), save_dir=folder)
-            cx, cy = result["keypoints"].get("center", ((left+right)/2, (top+bottom)/2))
-            # Restrict sticker OCR to the cover around the detected needle axis.
-            radius = min(right-left, bottom-top) * .16
-            sticker = frame[max(top, int(cy-radius)):min(bottom, int(cy+radius)),
-                            max(left, int(cx-radius)):min(right, int(cx+radius))]
-            result["bd_suffix"] = None
-            if sticker.size:
-                sticker = cv2.resize(sticker, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-                path = Path(folder)/"sticker.png"
-                path.write_bytes(cv2.imencode(".png", sticker)[1].tobytes())
-                sticker_raw, _ = self.ocr(str(path), save_dir=folder)
-                result["bd_suffix"] = sticker_address(_normalise_openocr_output(sticker_raw)) if sticker_raw else None
-        for item in _normalise_openocr_output(raw) if raw else []:
+        # Preserve the JPEG preprocessing the scale heuristics were tested on.
+        encoded = cv2.imencode(".jpg", detection["crop"])[1]
+        raw = self.recognize(cv2.imdecode(encoded, cv2.IMREAD_COLOR))
+        cx, cy = points["center"]
+        radius = min(right-left, bottom-top) * .16
+        sticker = detection["crop"][max(0, int(cy-radius)):int(cy+radius),
+                                    max(0, int(cx-radius)):int(cx+radius)]
+        result["bd_suffix"] = None
+        if sticker.size:
+            sticker = cv2.resize(sticker, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+            result["bd_suffix"] = sticker_address(self.recognize(sticker))
+        for item in raw:
             text = item["transcription"]
             result["ocr"].append({"text":text, "confidence":float(item["score"]),
                 "polygon":[[float(x)+left,float(y)+top] for x,y in item["points"]]})
@@ -187,10 +183,16 @@ class GaugeAnalyzer:
             if item["confidence"] >= .5 and re.fullmatch(r"-?\d+(\.\d+)?",text):
                 numeric.append(float(text))
         result["ocr_range_hint"] = [min(numeric),max(numeric)] if len(numeric)>=2 else None
-        proposal = analyze_rgb(Image.fromarray(rgb))
-        result["viewer_fields"] = proposal["fields"]
-        result["viewer_warnings"] = proposal["warnings"]
+        from mounted_needle import exposed_needle
+        result["exposed_needle"] = exposed_needle(rgb,result["keypoints"],result["ocr"])
         inferred = scale_candidate(result["ocr"],result["keypoints"])
+        available = {**((result["exposed_needle"] or {}).get("scale") or {}), **inferred}
+        result["viewer_warnings"] = []
+        if not self.quick or not unit or any(available.get(k) is None for k in
+                                             ("minimum", "maximum", "display_start", "direction")):
+            proposal = analyze_rgb(Image.fromarray(rgb))
+            result["viewer_fields"] = proposal["fields"]
+            result["viewer_warnings"] = proposal["warnings"]
         for key,value in inferred.items():
             if result["viewer_fields"].get(key,{}).get("value") is None:
                 result["viewer_fields"][key] = {"value":value,"status":"要確認",
@@ -198,8 +200,6 @@ class GaugeAnalyzer:
                     else "検出した目盛端点から推定"}
         if unit is not None:
             result["viewer_fields"]["unit"] = {"value":unit,"status":"要確認","reason":"OCR単位の全文一致"}
-        from mounted_needle import exposed_needle
-        result["exposed_needle"] = exposed_needle(rgb,result["keypoints"],result["ocr"])
         valid_points = set(points)=={"center","min","max","tip"} and all(
             0<x<right-left and 0<y<bottom-top for x,y in points.values()
         )
@@ -217,13 +217,7 @@ class GaugeAnalyzer:
         if confirmed_scale is not None and result["needle_fraction"] is not None:
             low, high, unit = confirmed_scale
             result["scale"] = {"minimum":low, "maximum":high, "unit":unit}
-            # The upstream angle calculation needs pixel coordinates, not
-            # separate x/y normalization of a non-square crop.
-            vectors = {name:(x,y,1.0) for name,(x,y) in points.items()}
-            if 0 < result["needle_fraction"] < 1:
-                result["reading"] = float(self.reader.calculate_gauge_reading(vectors,low,high))
-            else:
-                result["reading"] = low+(high-low)*result["needle_fraction"]
+            result["reading"] = low + (high-low)*result["needle_fraction"]
         return result
 
 
