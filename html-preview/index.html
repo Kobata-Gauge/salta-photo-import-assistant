@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="salta-token" content="__SALTA_TOKEN__">
+<title>Salta 写真取込アシスタント</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="shell brand"><b class="logo">S</b><span>Salta <span class="brand-divider">/</span> 写真取込アシスタント</span></div></header>
+<main class="shell">
+  <div class="heading"><h1>計器写真を取り込む</h1></div>
+  <ol id="steps" aria-label="取り込みの手順"><li>写真を追加</li><li>読み取り内容を確認</li><li>Viewer用JSONを保存</li></ol>
+  <input id="files" type="file" accept=".jpg,.jpeg,.png" multiple hidden>
+  <section id="empty" class="empty panel">
+    <span class="photo-icon" aria-hidden="true">＋</span><h2>ここに計器写真をドロップ</h2>
+    <button id="pick" class="primary">写真を選ぶ</button><p>JPG・JPEG・PNG ／ 複数枚をまとめて追加できます</p>
+  </section>
+  <section id="workspace" hidden>
+    <div class="queue-title"><h2>写真一覧</h2><p id="status" role="status"></p></div>
+    <ul id="queue" aria-label="取り込んだ写真"><li class="add-tile"><button id="add" type="button"><span aria-hidden="true">＋</span>写真を追加</button></li>
+    <li id="detail-row" hidden><div id="work" class="work" hidden>
+      <article class="panel viewer"><div class="panel-head"><h2>計器写真</h2><span id="filename"></span></div>
+        <div class="preview"><img id="photo" alt="選択中の計器写真"></div>
+      </article>
+      <section class="panel review"><h2 id="review-title">読み取り内容</h2>
+        <p id="message" role="status"></p>
+        <form id="form" hidden>
+          <div class="fields">
+            <label>最小値<input name="low" type="number" step="any" required></label>
+            <label>最大値<input name="high" type="number" step="any" required></label>
+            <label>針の指示値<input name="actual" type="number" step="any" placeholder="任意"></label>
+            <label>単位<input name="unit" required placeholder="例 kPa"></label>
+            <label class="wide">BDアドレス 下4桁<input name="bd_suffix" maxlength="4" placeholder="任意" pattern="[0-9a-fA-F]{4}"></label>
+          </div>
+          <div id="geometry" hidden><label>目盛の始点<select name="start"><option value="">選択してください</option><option value="225">左下</option><option value="270">真下</option></select></label>
+            <label>目盛の増加方向<select name="direction"><option value="">選択してください</option><option value="clockwise">時計回り</option></select></label></div>
+          <p id="form-error" role="alert" hidden></p>
+          <button id="confirm" class="primary" type="submit"></button>
+        </form>
+        <button id="retry" class="outline" hidden>もう一度解析</button>
+      </section>
+    </div></li></ul>
+    <section id="output" class="panel output" hidden><h2>Viewer用JSONを保存</h2><p id="output-text"></p><button id="download" class="primary">JSONを保存</button></section>
+  </section>
+  <div id="dropping" hidden aria-hidden="true"><strong>ここにドロップして写真を追加</strong></div>
+  <p id="notice" role="alert" hidden></p>
+</main>
+<footer class="shell"><details><summary>ライセンス</summary>
+  <p><a href="/license/notice" target="_blank" rel="noopener">第三者ライセンス表示</a> · <a href="/license/agpl" target="_blank" rel="noopener">AGPL-3.0</a> · <a href="/license/mit" target="_blank" rel="noopener">analog-gauge-reader（MIT）</a> · <a href="/license/ocr" target="_blank" rel="noopener">OpenOCR（Apache-2.0）</a></p>
+  <a href="https://github.com/Kobata-Gauge/salta-photo-import-assistant/tree/v0.0.6">対応するソースコード</a>
+</details></footer>
+</body></html>

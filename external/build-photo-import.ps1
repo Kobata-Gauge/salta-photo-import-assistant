@@ -9,7 +9,7 @@ if (!(Test-Path -LiteralPath $OcrModels)) {
     $OcrModels = "$env:USERPROFILE\.cache\openocr"
 }
 $repo = Split-Path $PSScriptRoot
-$stage = Join-Path $repo "tmp\photo-import-0.0.5"
+$stage = Join-Path $repo "tmp\photo-import-0.0.6"
 $app = Join-Path $stage "app"
 $runtime = Join-Path $stage "runtime"
 $base = (& "$venv\Scripts\python.exe" -c "import sys; print(sys.base_prefix)").Trim()
@@ -57,6 +57,11 @@ $ocrLicense = Get-ChildItem "$venv\Lib\site-packages\openocr*.dist-info\licenses
 Copy-Item -LiteralPath $ocrLicense.FullName -Destination $ocr
 foreach ($name in 'openocr_det_model.onnx', 'openocr_rec_model.onnx') {
     Copy-Item -LiteralPath "$OcrModels\$name" -Destination $ocr
+}
+
+$html = New-Item -ItemType Directory -Force -Path "$stage\html-preview"
+foreach ($name in 'server.py', 'index.html', 'style.css', 'app.js', 'start.cmd') {
+    Copy-Item -LiteralPath "$repo\html-preview\$name" -Destination $html
 }
 
 & $Compiler "/DStage=$stage" "$PSScriptRoot\Setup-photo-import.iss"
